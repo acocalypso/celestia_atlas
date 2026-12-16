@@ -64,6 +64,9 @@ test("viewer starts paused, schedules rate-aware ticks, cancels work and destroy
     assert.equal(h.frames.size, 0);
     assert.equal(h.intervals.size, 0);
     assert.ok(!h.images.some(url => /Allsky/.test(url)));
+    viewer.resume();
+    assert.equal([...h.intervals.values()][0].delay, 1000);
+    viewer.pause();
     viewer.setTimeRate(120); viewer.resume();
     assert.equal(h.intervals.size, 1);
     assert.ok([...h.intervals.values()][0].delay <= 34);
@@ -74,6 +77,55 @@ test("viewer starts paused, schedules rate-aware ticks, cancels work and destroy
     viewer.destroy(); viewer.destroy();
     assert.equal(h.container.children.length, 0);
     assert.throws(() => viewer.getState(), /destroyed/);
+  } finally { viewer?.destroy(); h.restore(); }
+});
+
+test("adaptive clock redraws track zoom without slowing time or interaction", (t) => {
+  const h = harness(); let viewer;
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  const timer = () => {
+    assert.equal(h.intervals.size, 1);
+    return [...h.intervals.values()][0];
+  };
+  try {
+    const utcMs = Date.UTC(2026, 0, 1);
+    viewer = createCelestiaAtlasViewer({
+      container: h.container, skySurveySource: null, adaptiveClockRedraw: true, utcMs,
+    });
+    viewer.resume();
+    const wide = timer();
+    assert.equal(wide.delay, 5000);
+    h.frame();
+    now = 1500;
+    assert.equal(viewer.getTime(), utcMs + 1500);
+    assert.equal(h.frames.size, 0);
+    viewer.setView({ ...viewer.getView(), fovDeg: 60 });
+    assert.equal(h.frames.size, 1);
+    h.frame();
+    assert.equal(timer(), wide);
+    viewer.setView({ ...viewer.getView(), fovDeg: 2 });
+    h.frame();
+    assert.equal(timer().delay, 1000);
+    viewer.setView({ ...viewer.getView(), fovDeg: 15 });
+    h.frame();
+    assert.equal(timer().delay, 3000);
+    h.container.children[0].clientWidth = 500;
+    timer().cb();
+    h.frame();
+    assert.equal(timer().delay, 5000);
+    viewer.setTimeRate(2);
+    assert.equal(timer().delay, 500);
+    viewer.setTimeRate(0);
+    h.frame();
+    assert.equal(h.intervals.size, 0);
+    viewer.setTimeRate(1);
+    viewer.pause();
+    assert.equal(h.intervals.size, 0);
+    viewer.resume();
+    assert.equal(timer().delay, 5000);
+    viewer.destroy();
+    assert.equal(h.intervals.size, 0);
   } finally { viewer?.destroy(); h.restore(); }
 });
 

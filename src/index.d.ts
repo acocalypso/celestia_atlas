@@ -368,6 +368,8 @@ export function createCelestiaAtlasViewer(options: {
   observer?: Observer;
   utcMs?: number;
   devicePixelRatioCap?: number;
+  /** Adapt 1x clock redraws to the field of view (1–5 seconds). Defaults to false. */
+  adaptiveClockRedraw?: boolean;
   /** Panorama URL, or null to disable loading the synthetic Milky Way asset. */
   milkyWayPanoramaUrl?: string | null;
   /** Defaults to the online DSS2 Color HiPS; pass null for a local-only viewer. */
