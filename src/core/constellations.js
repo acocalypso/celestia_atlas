@@ -56,6 +56,28 @@ export function clipConstellationSegment(start, end, isVisible) {
   return startVisible ? [start, boundary] : [boundary, end];
 }
 
+/** Project only the visible section, avoiding horizon tests for offscreen lines. */
+export function projectConstellationSegment(start, end, project, isVisible, width, height) {
+  const a = project(start);
+  const b = project(end);
+  // A great-circle arc projects to a straight line in the gnomonic view.
+  // Keep a stroke margin and retain crossings even if both ends are offscreen.
+  // With only one end behind the projection plane, horizon clipping can
+  // still bring the other endpoint into view.
+  if (!a && !b) return null;
+  if (a && b && (
+    (a.x < -2 && b.x < -2) || (a.x > width + 2 && b.x > width + 2) ||
+    (a.y < -2 && b.y < -2) || (a.y > height + 2 && b.y > height + 2)
+  )) return null;
+  const segment = clipConstellationSegment(start, end, isVisible);
+  if (!segment) return null;
+  const left = segment[0] === start ? a : project(segment[0]);
+  const right = segment[1] === end ? b : project(segment[1]);
+  if (!left || !right || Math.hypot(left.x - right.x, left.y - right.y) > width)
+    return null;
+  return [left, right];
+}
+
 /** Compile native HIP paths or the legacy named-pair format for rendering. */
 export function compileConstellationSegments(value, starsByName = new Map()) {
   if (!value || typeof value !== "object") return [];

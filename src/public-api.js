@@ -59,7 +59,7 @@ import {
   searchCatalogIndex,
 } from "./core/catalog-identifiers.js";
 import {
-  clipConstellationSegment,
+  projectConstellationSegment,
   compileConstellationSegments,
 } from "./core/constellations.js";
 import {
@@ -2628,20 +2628,11 @@ export function createCelestiaAtlasViewer(options) {
       : "rgba(125,151,255,.32)";
     if (display.constellations)
       for (const [start, end] of constellationSegments) {
-        const visibleSegment = clipConstellationSegment(
-          start,
-          end,
-          isAboveHorizon,
+        const visibleSegment = projectConstellationSegment(
+          start, end, project, isAboveHorizon, width, height,
         );
         if (!visibleSegment) continue;
-        const startPoint = project(visibleSegment[0]);
-        const endPoint = project(visibleSegment[1]);
-        if (!startPoint || !endPoint) continue;
-        if (
-          Math.hypot(startPoint.x - endPoint.x, startPoint.y - endPoint.y) >
-          width
-        )
-          continue;
+        const [startPoint, endPoint] = visibleSegment;
         context.beginPath();
         context.moveTo(startPoint.x, startPoint.y);
         context.lineTo(endPoint.x, endPoint.y);

@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import westernConstellations from "../data/western-constellations.json" with { type: "json" };
-import { clipConstellationSegment, compileConstellationSegments } from "../src/core/constellations.js";
+import { clipConstellationSegment, compileConstellationSegments, projectConstellationSegment } from "../src/core/constellations.js";
+import { projectEquatorial } from "../src/core/projection.js";
 
 test("Western catalogue contains complete image-free IAU line figures", () => {
   assert.equal(westernConstellations.meta.constellationCount, 88);
@@ -41,6 +42,34 @@ test("standalone and package constellation assets contain identical figures", as
   const script = await readFile(new URL("../western-constellations.js", import.meta.url), "utf8");
   const payload = JSON.parse(script.slice(script.indexOf("=") + 1).trim().replace(/;$/, ""));
   assert.deepEqual(payload, westernConstellations);
+});
+
+test("offscreen lines skip horizon work without losing crossings or edge strokes", () => {
+  const project = p => p;
+  const skip = () => assert.fail("offscreen endpoint reached horizon check");
+  for (const [a, b] of [
+    [null, null], [{ x: -4, y: 1 }, { x: -5, y: 2 }],
+    [{ x: 104, y: 1 }, { x: 105, y: 2 }],
+    [{ x: 1, y: -3 }, { x: 2, y: -4 }],
+    [{ x: 1, y: 55 }, { x: 2, y: 54 }],
+  ]) assert.equal(projectConstellationSegment(a, b, project, skip, 100, 50), null);
+  for (const [a, b] of [
+    [{ x: 20, y: -10 }, { x: 20, y: 60 }],
+    [{ x: -0.5, y: 2 }, { x: -0.5, y: 18 }],
+  ]) assert.deepEqual(projectConstellationSegment(a, b, project, () => true, 100, 50), [a, b]);
+});
+
+test("horizon clipping can bring a hidden endpoint in front of the projection plane", () => {
+  const a = { raDeg: 100, decDeg: 0, frame: "ICRS" };
+  const b = { raDeg: 10, decDeg: 0, frame: "ICRS" };
+  const view = { center: { raDeg: 0, decDeg: 0 }, fovDeg: 90 };
+  const project = point => projectEquatorial(point, view, 100, 50);
+  const visible = point => point.raDeg <= 30;
+  assert.equal(project(a), null);
+  for (const [start, end] of [[a, b], [b, a]]) {
+    const expected = clipConstellationSegment(start, end, visible).map(project);
+    assert.deepEqual(projectConstellationSegment(start, end, project, visible, 100, 50), expected);
+  }
 });
 
 test("constellation segments remain visible up to the horizon", () => {
