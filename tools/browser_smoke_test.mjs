@@ -672,7 +672,10 @@ async function run() {
       // Required in constrained CI/agent environments where Chrome's GPU
       // sandbox cannot initialize; the profile and origin are both ephemeral.
       "--no-sandbox",
-      "--disable-gpu",
+      // The smoke test requires WebGL even on runners without a physical GPU.
+      ...(process.env.GITHUB_ACTIONS === "true"
+        ? ["--use-gl=angle", "--use-angle=swiftshader"]
+        : []),
       "--disable-extensions",
       "--no-first-run",
       "--no-default-browser-check",
