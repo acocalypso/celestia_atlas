@@ -218,6 +218,7 @@ export function createCelestiaAtlasViewer(options) {
     onViewChange,
     onError,
     devicePixelRatioCap = coarsePointer ? 1.25 : 2,
+    adaptiveClockRedraw = false,
     milkyWayPanoramaUrl = DEFAULT_MILKY_WAY_URL,
     skySurveySource = DEFAULT_DSS_SKY_SURVEY_SOURCE,
     cometElements,
@@ -423,6 +424,7 @@ export function createCelestiaAtlasViewer(options) {
   let interactionViewChangePending = false;
   let frameId = null;
   let clockTimer = null;
+  let clockDelay = 0;
   let cometCache = { key: "", objects: [] };
   let activeCometElements =
     cometElements === undefined
@@ -2419,6 +2421,8 @@ export function createCelestiaAtlasViewer(options) {
     if (destroyed || paused || renderingContextLost) return;
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
+    // Re-evaluate the cadence after zoom or resize using the existing layout read.
+    if (adaptiveClockRedraw && timeRate === 1) scheduleClock(width);
     const dpr = Math.min(devicePixelRatioCap, window.devicePixelRatio || 1);
     const backingWidth = Math.max(1, Math.round(width * dpr));
     const backingHeight = Math.max(1, Math.round(height * dpr));
@@ -3051,11 +3055,22 @@ export function createCelestiaAtlasViewer(options) {
     if (!destroyed && !paused && frameId === null)
       frameId = requestAnimationFrame(draw);
   };
-  const scheduleClock = () => {
+  const scheduleClock = (width) => {
+    let delay = 0;
+    if (!paused && !destroyed && timeRate !== 0) {
+      delay = Math.max(33, Math.min(1000, 1000 / Math.abs(timeRate)));
+      if (adaptiveClockRedraw && timeRate === 1) {
+        // Approximate one CSS pixel of sky motion at 1x (~240 s per degree).
+        // Only clock ticks are deferred. Interaction still invalidates immediately.
+        const pixels = width ?? canvas.clientWidth;
+        const seconds = pixels > 0 ? Math.floor((view.fovDeg * 240) / pixels) : 1;
+        delay = 1000 * Math.max(1, Math.min(5, seconds));
+      }
+    }
+    if (clockTimer !== null && delay === clockDelay) return;
     if (clockTimer !== null) clearInterval(clockTimer);
-    clockTimer = null;
-    if (!paused && !destroyed && timeRate !== 0)
-      clockTimer = setInterval(invalidate, Math.max(33, Math.min(1000, 1000 / Math.abs(timeRate))));
+    clockDelay = delay;
+    clockTimer = delay ? setInterval(invalidate, delay) : null;
   };
   const handleOnline = () => {
     if (destroyed) return;

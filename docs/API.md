@@ -18,6 +18,7 @@ const viewer = createCelestiaAtlasViewer({
   observer,
   utcMs,
   devicePixelRatioCap,
+  adaptiveClockRedraw,
   milkyWayPanoramaUrl,
   skySurveySource,
   cometElements,
@@ -39,6 +40,7 @@ const viewer = createCelestiaAtlasViewer({
 | `observer`            | `Observer`                               | Initial observer                                 |
 | `utcMs`               | `number`                                 | Initial UTC Unix timestamp                       |
 | `devicePixelRatioCap` | `number`                                 | Maximum render DPR                               |
+| `adaptiveClockRedraw` | `boolean`                                | Adapt real-time redraws to zoom (default `false`) |
 | `milkyWayPanoramaUrl` | `string \| null`                         | Alternate panorama, or `null` to skip loading it |
 | `skySurveySource`     | `SkySurveySource \| null`                | Survey source or local-only mode                 |
 | `onSelect`            | `(target) => void`                       | Selection callback                               |
@@ -94,6 +96,14 @@ viewer.setTimeRate(120);
 
 const timestamp = viewer.getTime();
 ```
+
+With `adaptiveClockRedraw: true`, the 1× clock requests a redraw every one
+to five seconds. Wider fields can wait longer. The interval estimates the
+time for the sky to move one CSS pixel using the horizontal field of view
+and canvas width. The clock itself continues to advance between draws.
+Zoom, pan, explicit time changes and other viewer updates still request
+frames immediately. A zero rate stops periodic draws. All other rates keep
+their existing cadence.
 
 ## Search and selection
 
