@@ -56,6 +56,33 @@ test("public entry point retains the asynchronous survey rasterizer", () => {
   assert.equal(typeof rasterizeSkySurveyAsync, "function");
 });
 
+test("panning reprojects catalogue candidates and filters follow zoom, settings and selection", () => {
+  const h = harness();
+  const object = { id: "test-nebula", name: "Test nebula", type: "Neb", mag: 16,
+    raDeg: 10, decDeg: 5, frame: "ICRS" };
+  const viewer = createCelestiaAtlasViewer({
+    container: h.container, catalog: [object], skySurveySource: null,
+  });
+  try {
+    viewer.setDisplayOptions({ hideBelowHorizon: false, deepSkyObjects: true, labels: true });
+    viewer.resume();
+    const label = (raDeg, fovDeg) => {
+      h.calls.length = 0;
+      viewer.setView({ center: { raDeg, decDeg: 5, frame: "ICRS" }, fovDeg });
+      h.frame();
+      return h.calls.find(([op, text]) => op === "fillText" && text === object.name);
+    };
+    assert.ok(label(10, 10));
+    assert.ok(!label(90, 10));
+    assert.ok(label(10, 10));
+    assert.ok(!label(10, 18));
+    viewer.setDisplayOptions({ deepSkyMagnitudeLimit: 12, galaxyMagnitudeLimit: 12 });
+    assert.ok(!label(10, 10));
+    viewer.select(object);
+    assert.ok(label(10, 10));
+  } finally { viewer.destroy(); h.restore(); }
+});
+
 test("viewer starts paused, schedules rate-aware ticks, cancels work and destroys idempotently", () => {
   const h = harness(); let viewer;
   try {

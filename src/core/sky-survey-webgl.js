@@ -141,6 +141,18 @@ export function createSkySurveyWebglRenderer(canvas, onRestore = () => {}) {
 
   let program;
   let buffer;
+  let indexBuffer;
+  // Only tile coordinates are invariant. Projection, horizon visibility and
+  // ancestor texture offsets must still follow the current frame.
+  const meshes = new Map();
+  let meshSurvey;
+  let meshFrame;
+  let meshOrder;
+  let meshSubdivisions;
+  const maxGridWidth = 17;
+  const vertices = new Float32Array(maxGridWidth ** 2 * 5);
+  const valid = new Uint8Array(maxGridWidth ** 2);
+  const indices = new Uint16Array((maxGridWidth - 1) ** 2 * 6);
   let positionLocation;
   let textureLocation;
   let visibilityLocation;
@@ -150,6 +162,7 @@ export function createSkySurveyWebglRenderer(canvas, onRestore = () => {}) {
   const initializeResources = () => {
     program = createProgram(gl);
     buffer = gl.createBuffer();
+    indexBuffer = gl.createBuffer();
     positionLocation = gl.getAttribLocation(program, "a_position");
     textureLocation = gl.getAttribLocation(program, "a_texture");
     visibilityLocation = gl.getAttribLocation(program, "a_visibility");
@@ -162,8 +175,10 @@ export function createSkySurveyWebglRenderer(canvas, onRestore = () => {}) {
     contextLost = true;
     onRestore();
     textures.clear();
+    meshes.clear();
     program = null;
     buffer = null;
+    indexBuffer = null;
   });
   canvas.addEventListener("webglcontextrestored", () => {
     if (disposed) return;
@@ -242,6 +257,7 @@ export function createSkySurveyWebglRenderer(canvas, onRestore = () => {}) {
     gl.disable(gl.BLEND);
     gl.useProgram(program);
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
     gl.enableVertexAttribArray(positionLocation);
     gl.enableVertexAttribArray(textureLocation);
     gl.enableVertexAttribArray(visibilityLocation);
@@ -257,6 +273,17 @@ export function createSkySurveyWebglRenderer(canvas, onRestore = () => {}) {
     // fields eight subdivisions are already sub-pixel accurate.
     const subdivisions = view.fovDeg > 80 ? 16 : view.fovDeg > 30 ? 12 : 8;
     const gridWidth = subdivisions + 1;
+    if (meshSurvey !== survey || meshFrame !== tileOutputFrame ||
+        meshOrder !== targetOrder || meshSubdivisions !== subdivisions) {
+      meshes.clear();
+      meshSurvey = survey;
+      meshFrame = tileOutputFrame;
+      meshOrder = targetOrder;
+      meshSubdivisions = subdivisions;
+    }
+    // Keep at most one viewport of geometry, independently of texture size.
+    const activeMeshes = new Set(tileIndices.slice(0, 256));
+    for (const key of meshes.keys()) if (!activeMeshes.has(key)) meshes.delete(key);
     for (const tileIndex of tileIndices) {
       const source = resolveTextureTile(
         tiles,
@@ -269,66 +296,65 @@ export function createSkySurveyWebglRenderer(canvas, onRestore = () => {}) {
       const scale = 2 ** (targetOrder - source.order);
       const sourceOffsetX = targetPosition.x % scale;
       const sourceOffsetY = targetPosition.y % scale;
-      const points = [];
+      let mesh = meshes.get(tileIndex);
+      if (!mesh) {
+        mesh = [];
+        for (let row = 0; row <= subdivisions; row++) {
+          for (let col = 0; col <= subdivisions; col++) {
+            mesh.push(hipsTilePointToEquatorial(
+              survey, targetOrder, tileIndex, col / subdivisions,
+              row / subdivisions, tileOutputFrame,
+            ));
+          }
+        }
+        if (activeMeshes.has(tileIndex)) meshes.set(tileIndex, mesh);
+      }
+      let point = 0;
       for (let row = 0; row <= subdivisions; row += 1) {
         const v = row / subdivisions;
-        for (let column = 0; column <= subdivisions; column += 1) {
+        for (let column = 0; column <= subdivisions; column += 1, point++) {
           const u = column / subdivisions;
-          const coordinates = mapCoordinates(
-            hipsTilePointToEquatorial(
-              survey,
-              targetOrder,
-              tileIndex,
-              u,
-              v,
-              tileOutputFrame,
-            ),
-          );
+          const coordinates = mapCoordinates(mesh[point]);
           const projected = projectEquatorial(coordinates, view, width, height);
-          points.push(
-            projected
-              ? {
-                  x: (projected.x / width) * 2 - 1,
-                  y: 1 - (projected.y / height) * 2,
-                  u: (sourceOffsetY + u) / scale,
-                  v: (sourceOffsetX + v) / scale,
-                  visibility: coordinateVisibility(coordinates),
-                }
-              : null,
-          );
+          valid[point] = projected ? 1 : 0;
+          if (!projected) continue;
+          const offset = point * 5;
+          vertices[offset] = (projected.x / width) * 2 - 1;
+          vertices[offset + 1] = 1 - (projected.y / height) * 2;
+          vertices[offset + 2] = (sourceOffsetY + u) / scale;
+          vertices[offset + 3] = (sourceOffsetX + v) / scale;
+          vertices[offset + 4] = coordinateVisibility(coordinates);
         }
       }
-      const vertices = [];
-      const append = (point) => {
-        vertices.push(point.x, point.y, point.u, point.v, point.visibility);
-      };
+      let count = 0;
       for (let row = 0; row < subdivisions; row += 1) {
         for (let column = 0; column < subdivisions; column += 1) {
-          const topLeft = points[row * gridWidth + column];
-          const topRight = points[row * gridWidth + column + 1];
-          const bottomLeft = points[(row + 1) * gridWidth + column];
-          const bottomRight = points[(row + 1) * gridWidth + column + 1];
-          if (topLeft && bottomLeft && topRight) {
-            append(topLeft);
-            append(bottomLeft);
-            append(topRight);
+          const topLeft = row * gridWidth + column;
+          const topRight = topLeft + 1;
+          const bottomLeft = topLeft + gridWidth;
+          const bottomRight = bottomLeft + 1;
+          if (valid[topLeft] && valid[bottomLeft] && valid[topRight]) {
+            indices[count++] = topLeft;
+            indices[count++] = bottomLeft;
+            indices[count++] = topRight;
           }
-          if (topRight && bottomLeft && bottomRight) {
-            append(topRight);
-            append(bottomLeft);
-            append(bottomRight);
+          if (valid[topRight] && valid[bottomLeft] && valid[bottomRight]) {
+            indices[count++] = topRight;
+            indices[count++] = bottomLeft;
+            indices[count++] = bottomRight;
           }
         }
       }
-      if (!vertices.length) continue;
+      if (!count) continue;
       gl.bindTexture(gl.TEXTURE_2D, textureFor(source.key, source.tile));
       gl.bufferData(
         gl.ARRAY_BUFFER,
-        new Float32Array(vertices),
+        vertices.subarray(0, point * 5),
         gl.STREAM_DRAW,
       );
-      gl.drawArrays(gl.TRIANGLES, 0, vertices.length / 5);
-      triangleCount += vertices.length / 15;
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices.subarray(0, count), gl.STREAM_DRAW);
+      gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_SHORT, 0);
+      triangleCount += count / 3;
       usedOrders.add(source.order);
       usedTileKeys.add(source.key);
       liveTextureKeys.add(source.key);
@@ -355,9 +381,13 @@ export function createSkySurveyWebglRenderer(canvas, onRestore = () => {}) {
     disposed = true;
     for (const entry of textures.values()) gl.deleteTexture(entry.texture);
     textures.clear();
+    meshes.clear();
+    meshSurvey = null;
     if (buffer) gl.deleteBuffer(buffer);
+    if (indexBuffer) gl.deleteBuffer(indexBuffer);
     if (program) gl.deleteProgram(program);
     buffer = null;
+    indexBuffer = null;
     program = null;
     gl.getExtension("WEBGL_lose_context")?.loseContext();
   };

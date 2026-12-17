@@ -59,7 +59,7 @@ import {
   searchCatalogIndex,
 } from "./core/catalog-identifiers.js";
 import {
-  clipConstellationSegment,
+  projectConstellationSegment,
   compileConstellationSegments,
 } from "./core/constellations.js";
 import {
@@ -1342,6 +1342,19 @@ export function createCelestiaAtlasViewer(options) {
       categoryLimit === 30 &&
       view.fovDeg < catalogUnknownMagnitudeFovLimits[catalogIndex]
     );
+  };
+  // Panning changes projection and horizon tests, but not catalogue filters.
+  // Keep the original catalogue order for hit testing and label placement.
+  let dsoCandidates = null;
+  const filteredDsoIndices = () => {
+    if (dsoCandidates?.display === display && dsoCandidates.selected === selected &&
+        dsoCandidates.fovDeg === view.fovDeg) return dsoCandidates.indices;
+    const indices = [];
+    for (let index = 0; index < catalog.length; index++) {
+      if (shouldDrawDso(catalog[index], index)) indices.push(index);
+    }
+    dsoCandidates = { display, selected, fovDeg: view.fovDeg, indices };
+    return indices;
   };
   const drawGridLabel = (text, x, y) => {
     context.save();
@@ -2628,20 +2641,11 @@ export function createCelestiaAtlasViewer(options) {
       : "rgba(125,151,255,.32)";
     if (display.constellations)
       for (const [start, end] of constellationSegments) {
-        const visibleSegment = clipConstellationSegment(
-          start,
-          end,
-          isAboveHorizon,
+        const visibleSegment = projectConstellationSegment(
+          start, end, project, isAboveHorizon, width, height,
         );
         if (!visibleSegment) continue;
-        const startPoint = project(visibleSegment[0]);
-        const endPoint = project(visibleSegment[1]);
-        if (!startPoint || !endPoint) continue;
-        if (
-          Math.hypot(startPoint.x - endPoint.x, startPoint.y - endPoint.y) >
-          width
-        )
-          continue;
+        const [startPoint, endPoint] = visibleSegment;
         context.beginPath();
         context.moveTo(startPoint.x, startPoint.y);
         context.lineTo(endPoint.x, endPoint.y);
@@ -2722,13 +2726,8 @@ export function createCelestiaAtlasViewer(options) {
     }
     const dsoLabelCandidates = [];
     if (display.deepSkyObjects) {
-      for (
-        let catalogIndex = 0;
-        catalogIndex < catalog.length;
-        catalogIndex += 1
-      ) {
+      for (const catalogIndex of filteredDsoIndices()) {
         const object = catalog[catalogIndex];
-        if (!shouldDrawDso(object, catalogIndex)) continue;
         if (!Number.isFinite(object.raDeg) || !Number.isFinite(object.decDeg))
           continue;
         const point = project(object);
@@ -3809,6 +3808,7 @@ export function createCelestiaAtlasViewer(options) {
       resetSkySurveyRaster();
       hitTargets = [];
       selected = null;
+      dsoCandidates = null;
       stars = []; catalog = []; variableStars = null; constellations = null;
       renderStars.length = 0; searchableObjectIndex.length = 0; variableStarSearchIndex.length = 0;
       starsByName.clear(); starIdentityKeys.clear();
