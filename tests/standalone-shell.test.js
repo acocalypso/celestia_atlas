@@ -323,7 +323,7 @@ test("mobile renderer keeps expensive work inside bounded frame contracts", asyn
   assert.match(landscape, /createEquatorialToHorizontalVectorTransform/);
   assert.doesNotMatch(landscape, /localSiderealDegrees/);
 
-  const dsoLoopStart = publicApi.indexOf("let catalogIndex = 0;");
+  const dsoLoopStart = publicApi.indexOf("for (const catalogIndex of filteredDsoIndices())");
   const dsoLoopEnd = publicApi.indexOf("if (display.solarSystem)");
   assert.ok(dsoLoopStart > 0 && dsoLoopEnd > dsoLoopStart);
   const dsoLoop = publicApi.slice(dsoLoopStart, dsoLoopEnd);
